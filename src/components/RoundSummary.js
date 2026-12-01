@@ -41,6 +41,10 @@ export function ResultRows({ result }) {
       <ScoreBar score={row.total} height={4} />
       {/* Only for players who were just knocked out */}
       {row.eliminated && <Text style={styles.elim}>Reached {TARGET_SCORE} – eliminated</Text>}
+      {/* Round winner above 502: explain why they are still in the game */}
+      {!row.eliminated && row.total >= TARGET_SCORE && (
+        <Text style={styles.safe}>Over {TARGET_SCORE}, but safe – won this round</Text>
+      )}
     </Animated.View>
   ));
 }
@@ -83,5 +87,6 @@ const styles = StyleSheet.create({
   },
   chipText: { fontWeight: '800', fontSize: font.small },
   chipPts: { color: '#8A829E', fontSize: 10, marginLeft: 4, fontWeight: '700' },
+  safe: { color: colors.amber, fontSize: font.small, fontWeight: '800', marginTop: 6 },
   elim: { color: colors.coral, fontSize: font.small, fontWeight: '800', marginTop: 6 },
 });

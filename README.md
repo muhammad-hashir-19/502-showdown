@@ -32,7 +32,7 @@ Without a `.env`, history is saved on the device only, and the History screen sa
 - Going out on a 2 / A♠: the next player still draws, with no answer.
 - Scoring: 7♥ and A♠ = 100, 2 / 8 / J = 30, other Aces = 20, 10 / Q / K = 10, the rest = 5.
 - 502 or more is eliminated, except the round winner (safe that round). The last player standing wins;
-  if everyone left crosses 502 together, the lowest total wins.
+  if only one player is still under 502 they win at once, and if everyone left crosses 502 together, the lowest total wins.
 
 ## Project files
 
@@ -50,6 +50,7 @@ Without a `.env`, history is saved on the device only, and the History screen sa
 | `src/components/*` | Card, buttons, seats, score bar, modal sheet, suit picker, round summary, confirm dialog |
 | `src/services/firebase.js` | Firebase / Firestore setup from `.env` |
 | `src/services/history.js` | Save / load / clear game records (Firestore + AsyncStorage) |
+| `src/services/savedGame.js` | Saves the unfinished game after every move, for Resume |
 | `src/theme.js` | Colours, sizes, avatars |
 | `scripts/test-engine.mjs` | Simulates 1500 games and checks each special rule |
 

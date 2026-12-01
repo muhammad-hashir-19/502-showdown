@@ -6,7 +6,7 @@
 // works offline. Each device gets a random id so it only sees its own games.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { addDoc, collection, deleteDoc, getDocs, query, where, doc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from './firebase';
 
 // Names of the two saved items on the device, and of the Firestore collection.
@@ -101,28 +101,48 @@ export function buildRecord(state) {
   };
 }
 
+// Uploads one record. The document id is our own localId, so uploading the same
+// game twice only overwrites it and can never create a duplicate.
+async function uploadGame(game) {
+  const { cloudId, ...data } = game; // cloudId is only a note for this device
+  await withTimeout(setDoc(doc(db, COLLECTION, game.localId), data));
+}
+
+// Remember (on the device) that these games have reached the cloud.
+async function markUploaded(localIds) {
+  const list = await readLocal();
+  await writeLocal(list.map((g) => (localIds.includes(g.localId) ? { ...g, cloudId: g.localId } : g)));
+}
+
 // Returns { savedToCloud: boolean }.
-// SAVING: try the cloud first, then always keep a copy on the device.
+// SAVING: the device copy is written FIRST, so a slow or missing connection can
+// never lose a game. The upload comes after.
 export async function saveGame(record) {
   const deviceId = await getDeviceId();
   // The record plus who saved it and a unique id for this game.
   const full = { ...record, deviceId, localId: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}` };
 
-  let savedToCloud = false;
-  if (db) {
-    try {
-      // addDoc creates a new document with an automatic id in the "games" collection.
-      const ref = await withTimeout(addDoc(collection(db, COLLECTION), full));
-      full.cloudId = ref.id;
-      savedToCloud = true;
-    } catch (e) {
-      console.warn('Could not save to Firestore:', e?.message);
-    }
-  }
-  const local = await readLocal();
   // Newest game goes to the front of the list.
-  await writeLocal([full, ...local]);
-  return { savedToCloud };
+  await writeLocal([full, ...(await readLocal())]);
+
+  if (!db) return { savedToCloud: false };
+  try {
+    await uploadGame(full);
+    await markUploaded([full.localId]);
+    return { savedToCloud: true };
+  } catch (e) {
+    // It stays on the device and is tried again by loadHistory().
+    console.warn('Could not save to Firestore:', e?.message);
+    return { savedToCloud: false };
+  }
+}
+
+// Try again to upload games that never reached the cloud (played offline).
+async function uploadPending(local) {
+  const pending = local.filter((g) => !g.cloudId && g.localId);
+  const results = await Promise.allSettled(pending.map(uploadGame));
+  const done = pending.filter((_, i) => results[i].status === 'fulfilled').map((g) => g.localId);
+  if (done.length) await markUploaded(done);
 }
 
 // Returns { games, source: 'cloud' | 'device', error? } newest first.
@@ -136,7 +156,9 @@ export async function loadHistory() {
     // QUERY: only documents whose deviceId equals ours. Firebase still stores everyone's games.
     // Remove the where(...) part to show every device's games.
     const snap = await withTimeout(getDocs(query(collection(db, COLLECTION), where('deviceId', '==', deviceId))));
-    // d.data() = the document's fields, d.id = its automatic id.
+    // We are online: upload games saved while offline. Not awaited, so the list shows at once.
+    uploadPending(local).catch(() => {});
+    // d.data() = the document's fields, d.id = the document's id.
     const cloud = snap.docs.map((d) => ({ ...d.data(), cloudId: d.id }));
     // Merge in any local games that never reached the cloud (saved offline).
     const cloudIds = new Set(cloud.map((g) => g.localId));

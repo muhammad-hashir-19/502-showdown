@@ -21,6 +21,7 @@ import { canPlayCard, createGame, drawActionLabel, gameReducer, topCard, MAX_PLA
 import { chooseBotAction, botDelay, autoPlay } from '../game/bot';
 import { SUIT_NAME, SUIT_SYMBOL, sortHand, handPoints } from '../game/cards';
 import { buildRecord, saveGame } from '../services/history';
+import { clearProgress, loadProgress, saveProgress } from '../services/savedGame';
 
 import PlayingCard from '../components/PlayingCard';
 import OpponentSeat from '../components/OpponentSeat';
@@ -76,6 +77,26 @@ export default function GameScreen() {
   // useMemo: parse again only if the text changes, not on every render.
   const config = useMemo(() => parseConfig(params.config), [params.config]);
 
+  // RESUME: Home opens this screen with ?resume=1. The saved game is read from
+  // the device, which takes a moment: undefined = still loading, null = none found.
+  const resuming = params.resume === '1';
+  const [saved, setSaved] = useState(undefined);
+  useEffect(() => {
+    if (!resuming) return;
+    let open = true; // becomes false if the screen closes before loading finishes
+    loadProgress().then((s) => open && setSaved(s));
+    return () => {
+      open = false;
+    };
+  }, [resuming]);
+
+  if (resuming && saved === undefined) {
+    return <View style={[styles.fill, { backgroundColor: colors.bg }]} />;
+  }
+  if (resuming && saved) {
+    return <Game config={saved.config} savedState={saved.state} />;
+  }
+
   // Opened with missing or bad data: show a message instead of crashing.
   if (!config) {
     return (
@@ -88,10 +109,11 @@ export default function GameScreen() {
   return <Game config={config} />;
 }
 
-function Game({ config }) {
+// savedState is only passed when resuming.
+function Game({ config, savedState }) {
   // useReducer(reducer, initialArg, init): the first state = createGame(config.players).
   // dispatch(action) runs the reducer, then React re-renders with the new state.
-  const [state, dispatch] = useReducer(screenReducer, config.players, createGame);
+  const [state, dispatch] = useReducer(screenReducer, config.players, (players) => savedState ?? createGame(players));
   // Screen width (for responsive card sizes) and safe-area insets (notch, home bar).
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -105,7 +127,9 @@ function Game({ config }) {
 
   // Whose hand is on screen. With one human it is always that human; in
   // pass-and-play it changes only when the next person confirms they have the phone.
-  const [viewerId, setViewerId] = useState(humans[0].id);
+  // Resuming pass-and-play starts with nobody (null), so the "Pass the phone" screen
+  // appears first and no one's cards are shown by accident.
+  const [viewerId, setViewerId] = useState(savedState && passAndPlay ? null : humans[0].id);
   const [jackCardId, setJackCardId] = useState(null); // Jack waiting for a suit choice
   // Which confirm dialog is open (null = none).
   const [confirm, setConfirm] = useState(null); // 'quit' | 'restart'
@@ -141,6 +165,12 @@ function Game({ config }) {
     return () => clearTimeout(timer);
   // Dependency list: the effect runs again whenever one of these changes.
   }, [state, current.isHuman, handoffTo, confirm, spectating, config.difficulty]);
+
+  /* ---- remember the unfinished game after every move, for the Resume button */
+  useEffect(() => {
+    if (state.phase === 'gameOver') clearProgress(); // finished: nothing left to resume
+    else if (!savedRef.current) saveProgress(config, state);
+  }, [state, config]);
 
   /* ---- save to history once when the game ends */
   useEffect(() => {
@@ -235,17 +265,29 @@ function Game({ config }) {
   // Back to the home screen. replace = the finished game is not kept underneath.
   function quit() {
     setConfirm(null);
+    // Already eliminated and leaving early: finish the game in the background,
+    // so the result is still saved to history.
+    if (spectating && !savedRef.current) {
+      savedRef.current = true;
+      saveGame(buildRecord(playToEnd())).catch(() => {});
+      clearProgress();
+    }
     router.replace('/');
   }
 
-  // All humans are out: let the bots finish instantly.
-  function skipToResult() {
+  // All humans are out: let the bots finish instantly. Returns the final state.
+  function playToEnd() {
     let s = state;
     // A normal loop, no timers, so it finishes at once. guard is a safety limit.
     for (let guard = 0; guard < 1000 && s.phase !== 'gameOver'; guard++) {
       s = s.phase === 'roundOver' ? gameReducer(s, { type: 'NEXT_ROUND' }) : autoPlay(s, gameReducer, config.difficulty);
     }
-    dispatch({ type: 'REPLACE', state: s });
+    return s;
+  }
+
+  // "Skip to result" button: show that final state.
+  function skipToResult() {
+    dispatch({ type: 'REPLACE', state: playToEnd() });
   }
 
   /* ------------------------------------------------------------- derived */
@@ -547,9 +589,8 @@ function Game({ config }) {
       <ConfirmDialog
         visible={confirm === 'quit'}
         title="Leave this game?"
-        message="Your progress in this game will be lost."
+        message={spectating ? 'The result will be saved to your history.' : 'Your game is saved. Tap Resume on the home screen to continue.'}
         confirmText="Leave"
-        danger
         onConfirm={quit}
         onCancel={() => setConfirm(null)}
       />

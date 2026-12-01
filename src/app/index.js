@@ -2,9 +2,9 @@
 // Title with a floating fan of cards, and buttons to start a game, open the
 // score history or read the rules.
 
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, {
@@ -20,12 +20,25 @@ import Animated, {
 import PlayingCard from '../components/PlayingCard';
 import AppButton from '../components/AppButton';
 import { makeCard } from '../game/cards';
+import { loadProgress } from '../services/savedGame';
 import { colors, font } from '../theme';
 
 // The five cards shown as decoration on the home screen.
 const HERO_CARDS = [makeCard('2', 'C'), makeCard('J', 'D'), makeCard('7', 'H'), makeCard('A', 'S'), makeCard('8', 'H')];
 
 export default function Home() {
+  // An unfinished game, if there is one. Checked every time Home comes into view.
+  const [saved, setSaved] = useState(null);
+  useFocusEffect(
+    useCallback(() => {
+      let open = true;
+      loadProgress().then((s) => open && setSaved(s));
+      return () => {
+        open = false;
+      };
+    }, [])
+  );
+
   // Shared value: a number that lives on the UI thread, so animating it does not re-render React.
   const float = useSharedValue(0);
   // Runs once when the screen opens. withRepeat(..., -1) = repeat forever: up, then down.
@@ -67,7 +80,25 @@ export default function Home() {
 
         <Animated.View entering={FadeInDown.delay(400)} style={styles.buttons}>
           {/* router.push adds the new screen on top, so Back returns here */}
-          <AppButton title="Play" icon="▶" onPress={() => router.push('/setup')} />
+          {/* Resume appears only when an unfinished game is saved on this device */}
+          {saved && (
+            <View>
+              <AppButton
+                title="Resume game"
+                icon="▶"
+                onPress={() => router.push({ pathname: '/game', params: { resume: '1' } })}
+              />
+              <Text style={styles.resumeNote}>
+                Round {saved.state.round} · starting a new game replaces it
+              </Text>
+            </View>
+          )}
+          <AppButton
+            title={saved ? 'New game' : 'Play'}
+            icon={saved ? '＋' : '▶'}
+            variant={saved ? 'secondary' : 'primary'}
+            onPress={() => router.push('/setup')}
+          />
           <AppButton title="Score history" icon="🏆" variant="secondary" onPress={() => router.push('/history')} />
           <AppButton title="How to play" icon="📖" variant="secondary" onPress={() => router.push('/rules')} />
         </Animated.View>
@@ -88,5 +119,6 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontSize: font.hero, fontWeight: '900', marginTop: 6, textAlign: 'center' },
   titleAccent: { color: colors.amber },
   tagline: { color: colors.textMuted, fontSize: font.body, textAlign: 'center', marginTop: 8, maxWidth: 300 },
+  resumeNote: { color: colors.textMuted, fontSize: font.small, textAlign: 'center', marginTop: 6 },
   buttons: { width: '100%', maxWidth: 340, gap: 12 },
 });

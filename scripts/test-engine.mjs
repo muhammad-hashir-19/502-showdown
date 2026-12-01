@@ -41,6 +41,7 @@ for (let g = 0; g < GAMES; g++) {
     // If a game never ends, fail instead of looping forever.
     assert.ok(steps < 200000, 'game got stuck');
     if (s.phase === 'roundOver') {
+      assert.ok(s.players.filter((p) => !p.eliminated && p.score < 502).length >= 2, 'game should have ended');
       s = gameReducer(s, { type: 'NEXT_ROUND' });
       rounds++;
       continue;
@@ -133,12 +134,39 @@ check('8 skips, and another 8 passes the skip on', () => {
   assert.equal(t.players[2].hand.length, 1, 'skipped player does not draw');
 });
 
-check('502+ is eliminated, but the round winner is immune', () => {
+check('Round winner over 502 is safe while two others are under', () => {
   let t = table([[['7', 'H'], ['A', 'S']], [['9', 'D']], [['K', 'D']]], ['4', 'C']);
-  t = { ...t, players: t.players.map((p, i) => ({ ...p, score: [450, 400, 495][i] })) };
+  t = { ...t, players: t.players.map((p, i) => ({ ...p, score: [450, 400, 300][i] })) };
   t = gameReducer(t, { type: 'PLAY', playerId: 'p0', cardId: '7H' });
+  assert.deepEqual(t.players.map((p) => p.eliminated), [false, false, false]);
+  assert.equal(t.players[0].score, 550);
+  assert.equal(t.phase, 'roundOver');
+});
+
+check('502+ is eliminated; the game goes on with two players left', () => {
+  let t = table([[['3', 'S']], [['9', 'D']], [['K', 'D']]], ['4', 'S']);
+  t = { ...t, players: t.players.map((p, i) => ({ ...p, score: [100, 200, 495][i] })) };
+  t = gameReducer(t, { type: 'PLAY', playerId: 'p0', cardId: '3S' });
   assert.deepEqual(t.players.map((p) => p.eliminated), [false, false, true]);
   assert.equal(t.phase, 'roundOver');
+});
+
+check('Only one player under 502 → game ends, even if the round winner is over', () => {
+  let t = table([[['9', 'D']], [['7', 'H'], ['A', 'S']], [['K', 'D']]], ['4', 'C']);
+  t = { ...t, turn: 1, players: t.players.map((p, i) => ({ ...p, score: [300, 450, 495][i] })) };
+  t = gameReducer(t, { type: 'PLAY', playerId: 'p1', cardId: '7H' });
+  assert.equal(t.phase, 'gameOver');
+  assert.equal(t.winnerId, 'p0');
+  assert.deepEqual(t.players.map((p) => p.eliminated), [false, true, true]);
+});
+
+check('Two-player game ends as soon as one player is over 502', () => {
+  const two = createGame([{ name: 'You', isHuman: true }, { name: 'Bot' }]);
+  const hands = [[makeCard('9', 'D')], [makeCard('7', 'H'), makeCard('K', 'S')]];
+  let t = { ...two, turn: 1, discard: [makeCard('4', 'C')], players: two.players.map((p, i) => ({ ...p, hand: hands[i], score: [100, 495][i] })) };
+  t = gameReducer(t, { type: 'PLAY', playerId: 'p1', cardId: '7H' });
+  assert.equal(t.phase, 'gameOver');
+  assert.equal(t.winnerId, 'p0');
 });
 
 check('Everyone over 502 together → lowest total wins', () => {

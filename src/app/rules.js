@@ -103,6 +103,7 @@ export default function Rules() {
       <Section title="Elimination">
         <Bullet>Scores carry over. After each round, anyone at 502 or more is eliminated.</Bullet>
         <Bullet>The round’s winner is never eliminated in that round, even past 502.</Bullet>
+        <Bullet>If only one player is still under 502, that player wins the game at once.</Bullet>
         <Bullet>If everyone left crosses 502 together, the lowest total wins.</Bullet>
       </Section>
     </ScrollView>

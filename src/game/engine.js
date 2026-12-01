@@ -387,9 +387,18 @@ function endRound(state, winnerIndex, reason) {
   // Check the tie-break first: did EVERY remaining player reach 502?
   const active = players.filter((p) => !p.eliminated);
   const everyoneOver = active.every((p) => p.score >= TARGET_SCORE);
+  // Players still below 502 after this round.
+  const under = active.filter((p) => p.score < TARGET_SCORE);
 
   let winnerId = null;
-  if (everyoneOver) {
+  if (under.length === 1) {
+    // Only one player is still under 502: that player wins the GAME at once.
+    // This comes before immunity, so a round winner above 502 cannot keep the game going.
+    winnerId = under[0].id;
+    players = players.map((p) =>
+      !p.eliminated && p.id !== winnerId ? { ...p, eliminated: true, eliminatedInRound: state.round } : p
+    );
+  } else if (everyoneOver) {
     // Tie-break: everybody crossed 502 together → lowest total wins.
     // Sort a copy by score, lowest first, and take the first one.
     const best = [...active].sort((a, b) => a.score - b.score)[0];
@@ -398,6 +407,7 @@ function endRound(state, winnerIndex, reason) {
       !p.eliminated && p.id !== best.id ? { ...p, eliminated: true, eliminatedInRound: state.round } : p
     );
   } else {
+    // Two or more players are still under 502, so the game goes on.
     // 502 or more is out – except the round winner, who is safe this round.
     players = players.map((p) =>
       !p.eliminated && p.id !== winner.id && p.score >= TARGET_SCORE
@@ -405,9 +415,6 @@ function endRound(state, winnerIndex, reason) {
         ? { ...p, eliminated: true, eliminatedInRound: state.round }
         : p
     );
-    const remaining = players.filter((p) => !p.eliminated);
-    // Last player standing wins the whole game.
-    if (remaining.length === 1) winnerId = remaining[0].id;
   }
 
   // Data for the round summary pop-up: each player's leftover cards, points and total.
