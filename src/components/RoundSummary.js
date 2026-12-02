@@ -4,7 +4,6 @@
 // Also used (with isFinal) as the base of the game-over screen.
 
 import { StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 import { cardLabel, cardPoints } from '../game/cards';
 import { TARGET_SCORE } from '../game/engine';
 import { colors, radius, font, suitColor } from '../theme';
@@ -14,8 +13,9 @@ import ScoreBar from './ScoreBar';
 export function ResultRows({ result }) {
   // Copy, then sort by this round's points, lowest first.
   const rows = [...result.rows].sort((a, b) => a.points - b.points);
-  return rows.map((row, i) => (
-    <Animated.View key={row.id} entering={FadeInDown.delay(80 * i)} style={styles.row}>
+  // Plain View (no entering animation) so a row can never stay invisible inside the pop-up.
+  return rows.map((row) => (
+    <View key={row.id} style={styles.row}>
       <View style={styles.rowTop}>
         <Text style={styles.name} numberOfLines={1}>
           {/* Crown for the round winner */}
@@ -45,7 +45,7 @@ export function ResultRows({ result }) {
       {!row.eliminated && row.total >= TARGET_SCORE && (
         <Text style={styles.safe}>Over {TARGET_SCORE}, but safe – won this round</Text>
       )}
-    </Animated.View>
+    </View>
   ));
 }
 

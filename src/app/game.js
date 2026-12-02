@@ -153,6 +153,18 @@ function Game({ config, savedState }) {
   // True only when the person holding the phone may act right now.
   const myTurn = state.phase === 'playing' && current.id === viewerId && !handoffTo;
 
+  /* ---- open the round-over / game-over pop-up 0.6 s after the round ends.
+     The last card's animations finish first, so on Android they cannot be drawn
+     over the pop-up, and players see the final card land. */
+  const endKey = state.phase === 'playing' ? null : `${state.round}-${state.phase}`;
+  const [shownEndKey, setShownEndKey] = useState(null);
+  useEffect(() => {
+    if (!endKey) return;
+    const t = setTimeout(() => setShownEndKey(endKey), 600);
+    return () => clearTimeout(t);
+  }, [endKey]);
+  const showEnd = endKey !== null && shownEndKey === endKey;
+
   /* ---- bots take their turn after a short "thinking" delay */
   useEffect(() => {
     // Do nothing if: round over, a human's turn, the phone is being passed, or a dialog is open.
@@ -542,7 +554,7 @@ function Game({ config, savedState }) {
 
       {/* Round summary. "Deal next round" sends NEXT_ROUND to the reducer */}
       <Sheet
-        visible={state.phase === 'roundOver' && !confirm}
+        visible={state.phase === 'roundOver' && showEnd && !confirm}
         title={roundWinner ? `${roundWinner.id === viewerId && !passAndPlay ? 'You win' : `${roundWinner.name} wins`} round ${state.roundResult?.round}` : ''}
         subtitle={
           state.roundResult?.reason === 'seven'
@@ -557,19 +569,20 @@ function Game({ config, savedState }) {
 
       {/* Game over: final standings, save result, Play again / History / Home */}
       <Sheet
-        visible={state.phase === 'gameOver' && !confirm}
+        visible={state.phase === 'gameOver' && showEnd && !confirm}
         title={champion ? (champion.isHuman && !passAndPlay ? '🏆 You win the game!' : `🏆 ${champion.name} wins!`) : 'Game over'}
         subtitle={`${state.round} rounds · last player under 502`}
         scroll
       >
         {finalStandings.map((s, i) => (
-          <Animated.View key={s.name} entering={FadeInDown.delay(i * 90)} style={[styles.standing, i === 0 && styles.standingWin]}>
+          // Plain View: entering animations inside a Modal can stay invisible on Android
+          <View key={s.name} style={[styles.standing, i === 0 && styles.standingWin]}>
             <Text style={styles.place}>{i === 0 ? '👑' : `#${s.place}`}</Text>
             <Text style={styles.standName} numberOfLines={1}>
               {s.avatar ?? '🤖'} {s.name}
             </Text>
             <Text style={styles.standScore}>{s.score}</Text>
-          </Animated.View>
+          </View>
         ))}
         <Text style={styles.saveText}>
           {/* Exactly one of these four lines is shown */}
